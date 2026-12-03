@@ -12,11 +12,15 @@ struct DoctorCommand: ToolCommand {
 
     @OptionGroup var options: GlobalOptions
 
+    @Flag(name: .customLong("notes"), help: "Report Notes Automation instead of EventKit.")
+    var notes = false
+
     var globals: GlobalOptions { options }
 
     struct PermissionsReport: Encodable {
         var calendar: String
         var reminders: String
+        var notes: String
     }
 
     struct Report: Encodable {
@@ -30,15 +34,34 @@ struct DoctorCommand: ToolCommand {
         var signature: String?
         var disclaimed: Bool
         var permissions: PermissionsReport
+        var notesApp: String?
+        var notesFolders: Int?
         var nextSteps: [String]
     }
 
     func perform(_ context: OutputContext) async throws -> CommandOutput {
-        let status = PermissionService(debug: context.debugScript).eventKitStatus
-        let permissions = PermissionsReport(
-            calendar: status.calendar.rawValue,
-            reminders: status.reminders.rawValue
-        )
+        let service = PermissionService(debug: context.debugScript)
+        var permissions: PermissionsReport
+        var notesApp: String?
+        var notesFolders: Int?
+
+        if notes {
+            let automation = service.notesAutomation()
+            permissions = PermissionsReport(
+                calendar: PermissionState.unknown.rawValue,
+                reminders: PermissionState.unknown.rawValue,
+                notes: automation.state.rawValue
+            )
+            notesApp = automation.app
+            notesFolders = automation.folderCount
+        } else {
+            let status = service.eventKitStatus
+            permissions = PermissionsReport(
+                calendar: status.calendar.rawValue,
+                reminders: status.reminders.rawValue,
+                notes: PermissionState.unknown.rawValue
+            )
+        }
 
         // `argv[0]` is only a bare name when invoked through PATH, so resolve
         // the real file before asking codesign about it.
@@ -48,7 +71,12 @@ struct DoctorCommand: ToolCommand {
         let (signed, authority) = Self.signatureInfo(path: executable)
 
         var nextSteps: [String] = []
-        if status.calendar != .fullAccess || status.reminders != .fullAccess {
+        if notes {
+            if permissions.notes != PermissionState.fullAccess.rawValue {
+                nextSteps.append("apple-tools permissions request --notes")
+            }
+        } else if permissions.calendar != PermissionState.fullAccess.rawValue
+            || permissions.reminders != PermissionState.fullAccess.rawValue {
             nextSteps.append("apple-tools permissions request")
         }
 
@@ -63,24 +91,28 @@ struct DoctorCommand: ToolCommand {
             signature: authority,
             disclaimed: Responsibility.isDisclaimedChild,
             permissions: permissions,
+            notesApp: notesApp,
+            notesFolders: notesFolders,
             nextSteps: nextSteps
         )
 
-        let table = Table(
-            columns: ["KEY", "VALUE"],
-            rows: [
-                ["version", report.version],
-                ["executable", report.executable],
-                ["bundle", report.bundleIdentifier ?? "<none>"],
-                ["macOS", report.macOS],
-                ["architecture", report.architecture],
-                ["timeZone", report.timeZone],
-                ["signature", report.signature ?? "<ad-hoc>"],
-                ["disclaimed", String(report.disclaimed)],
-                ["calendar", report.permissions.calendar],
-                ["reminders", report.permissions.reminders],
-            ]
-        )
+        var rows: [[String]] = [
+            ["version", report.version],
+            ["executable", report.executable],
+            ["bundle", report.bundleIdentifier ?? "<none>"],
+            ["macOS", report.macOS],
+            ["architecture", report.architecture],
+            ["timeZone", report.timeZone],
+            ["signature", report.signature ?? "<ad-hoc>"],
+            ["disclaimed", String(report.disclaimed)],
+            ["calendar", report.permissions.calendar],
+            ["reminders", report.permissions.reminders],
+            ["notes", report.permissions.notes],
+        ]
+        if let notesApp { rows.append(["notes app", notesApp]) }
+        if let notesFolders { rows.append(["notes folders", String(notesFolders)]) }
+
+        let table = Table(columns: ["KEY", "VALUE"], rows: rows)
 
         return CommandOutput(
             data: AnyEncodable(report),

@@ -45,10 +45,17 @@ public enum Responsibility {
         guard let subcommand = tokens.first(where: { !$0.hasPrefix("-") }) else { return false }
 
         switch subcommand {
-        case "events", "reminders", "calendars", "permissions", "doctor":
+        case "events", "reminders", "calendars":
             return true
-        case "schema", "help", "completion-script":
+        case "notes", "schema", "help", "completion-script":
+            // Notes is driven through Apple Events. Disclaiming does not move
+            // the Automation grant: TCC keeps attributing it to the app that
+            // launched this process, so the child would just inherit the same
+            // grant. Verified by resetting the AppleEvents record for this
+            // bundle id and watching Notes still work.
             return false
+        case "permissions", "doctor":
+            return !tokens.contains("--notes")
         default:
             return false
         }

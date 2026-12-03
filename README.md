@@ -1,8 +1,9 @@
 # apple-tools
 
-读写 macOS **日历 / 提醒事项** 的命令行工具，为 Agent 调用而设计。
+读写 macOS **日历 / 提醒事项 / 备忘录** 的命令行工具，为 Agent 调用而设计。
 
-- 两个 App 都走 **EventKit**
+- 日历、提醒事项走 **EventKit**
+- 备忘录走 **Apple Events**（Notes 没有公开 API），通过统一的 JXA 接入层调用
 - 输出默认 JSON，错误结构化，退出码稳定，非交互
 - 日期只接受绝对时间（`2026-12-03 10:00`），相对时间由调用方先算好；时长用 `1h30m`
 
@@ -32,14 +33,17 @@ macOS 的 TCC 按**责任进程（responsible process）**归因，不是按二�
 EventKit 只会给**拥有独立身份的进程**弹授权框。所以本项目对所有 EventKit 命令做了自重启：用 `responsibility_spawnattrs_setdisclaim` 把子进程标记为独立 TCC 主体，再由它发起请求。
 
 ```
-events / reminders / calendars / permissions / doctor   → 会 disclaim
-schema / help                                           → 不 disclaim
+events / reminders / calendars            → 会 disclaim
+permissions / doctor                      → 会 disclaim
+permissions / doctor --notes              → 不 disclaim（Notes 走 Automation，授权跟客户端身份）
+notes / schema / help                     → 不 disclaim
 ```
 
 ### 首次授权
 
 ```bash
-apple-tools permissions request     # 日历 + 提醒事项，弹两个框，点「允许」
+apple-tools permissions request          # 日历 + 提醒事项，弹两个框，点「允许」
+apple-tools permissions request --notes  # 备忘录的 Automation 授权
 ```
 
 授权按**可执行文件路径**记录：在同一路径上重新编译（签名身份不变）不需要再授权；但把二进制**复制到新路径**（例如安装到 `~/.local/bin`）会被 macOS 视为新的主体，需要就地再授权一次。若怀疑记录错位：
@@ -79,6 +83,18 @@ apple-tools reminders update <id> --clear-due
 apple-tools reminders complete <reminder-id>
 apple-tools reminders complete <reminder-id> --undo
 apple-tools reminders delete <reminder-id> --yes
+```
+
+### 备忘录
+
+```bash
+apple-tools notes folders
+apple-tools notes list --limit 20
+apple-tools notes get <note-id> --body-format plain
+apple-tools notes create --title "会议纪要" --body $'第一段\n\n第二段'
+apple-tools notes update <note-id> --append-body "补充一句"
+apple-tools notes search "关键词"
+apple-tools notes delete <note-id> --yes
 ```
 
 写操作默认拒绝执行，需要 `--yes`；加 `--dry-run` 可以只看计划、不落盘。
@@ -186,6 +202,8 @@ today / tomorrow / yesterday / now   相对词
 | 事件 | `id` | `EKEvent.eventIdentifier` |
 | 提醒 | `id` | `EKReminder.calendarItemIdentifier` |
 | 日历 / 列表 | `id` | `EKCalendar.calendarIdentifier` |
+| 笔记 | `id` / `url` | `x-coredata://...` + `applenotes:note/<id>` 深链 |
+| 笔记文件夹 | `id` | `x-coredata://...` |
 
 `--calendar` / `--list` 接受 id 或名称；重名会返回 `AMBIGUOUS` 并列出候选。
 
@@ -196,6 +214,11 @@ today / tomorrow / yesterday / now   相对词
 - 全天事件的 `end` 输出为**包含的最后一天**，与 `events create --all-day --end` 的输入语义对称。
 - `responsibility_spawnattrs_setdisclaim` 是私有 SPI。若未来失效，程序会打印警告并退回宿主额度，EventKit 命令随之报 `PERMISSION_DENIED`。
 - 首次 EventKit 调用需要一次性的人工授权点击；`--dry-run` 不会触发授权。
+- **备忘录删除是移到「最近删除」**，不会真正销毁。默认 `notes list` / `notes search` 会隐藏该文件夹，`--include-deleted` 可以看到；`notes get` 对被删笔记仍能读取，`folder.title` 会显示 `Recently Deleted`。回收站靠名称识别，名单覆盖 macOS 自带的 27 种语言写法，外加 `trash` / `bin` / `papierkorb` 等通用别名。
+- **备忘录正文是 HTML**。CLI 用纯文本接口：`--body` 按空行分段转成 `<div>`，标题作为首行；`--body-format html` 可读原始标记。
+- `notes update --body` 是**整篇替换**，只想追加请用 `--append-body`。
+- `notes search` 需要读取正文，默认最多扫描 2000 条；达到上限时 `meta.truncated` 为 `true`。
+- Notes 走 Automation，授权归**调用方宿主**；换个宿主运行需要它自己授权一次（`doctor --notes` 可查看）。
 
 ---
 
@@ -203,7 +226,8 @@ today / tomorrow / yesterday / now   相对词
 
 | 现象 | 处理 |
 |---|---|
-| `PERMISSION_DENIED` | `apple-tools permissions request`，看 `doctor` 的 `disclaimed` 字段 |
+| `PERMISSION_DENIED`（日历/提醒） | `apple-tools permissions request`，看 `doctor` 的 `disclaimed` 字段 |
+| `PERMISSION_DENIED`（备忘录） | 授权属于**发起命令的宿主**，不是 apple-tools。到 系统设置 → 隐私与安全性 → 自动化，勾选该宿主（Terminal、Agent 宿主等）的「备忘录」；或在该宿主里执行 `apple-tools permissions request --notes` 触发授权框 |
 | 弹窗不出现 | 确认从有 UI 的会话启动；`doctor` 应显示 `disclaimed: true` |
 | 重编译后权限失效 | 检查签名身份是否变了（`doctor` 的 `signature`） |
 | 记录错位 | `./scripts/register-app.sh` + `apple-tools permissions reset` |
@@ -217,8 +241,10 @@ Sources/
   AppleToolsKit/
     Support/              错误码、输出信封、日期解析、表格渲染
     Model/                DTO
+    Scripting/            统一 JXA 接入：运行器、前置脚本、调用器、错误映射
     Calendar/             EventKit 日历
     Reminders/            EventKit 提醒
+    Notes/                Notes 的 JXA 脚本与 HTML 组合
     Permissions/          EventKit 权限 + responsibility disclaim
   AppleToolsCLI/
     Commands/             各子命令
@@ -228,3 +254,32 @@ scripts/build.sh          编译 + hardened 签名 + entitlements
 scripts/register-app.sh   生成最小 .app 并注册（供 tccutil 使用）
 Tests/                    单元测试
 ```
+
+## 接入新的脚本类 App（JXA）
+
+所有 Apple Events 能力共用一套接入层。新增一个 App 只需要写脚本和 DTO，不用再处理进程启动、参数传递、超时与错误码。
+
+```
+Sources/AppleToolsKit/Scripting/
+  ScriptRunner.swift      启动 osascript；argv 传参；超时；stdout/stderr 同时排空
+  ScriptPrelude.swift     共享 JS 前置（safe / ms / parseOptions / bulk / rgbHex）
+  ScriptCaller.swift      options → JSON argv，解码回复，识别 {"error": ...}
+  ScriptError.swift       错误 token → ToolError 的统一映射表
+  AutomationProbe.swift   “这个进程能否驱动该 App”的通用探测
+```
+
+新增一个 App 的步骤：
+
+1. `Sources/AppleToolsKit/<App>/<App>Scripts.swift` —— 用 `ScriptProgram.build(helpers:body:)` 写程序：
+   - 输入从 `argv[0]` 的 JSON 取（`parseOptions`）
+   - 输出 `JSON.stringify(...)`
+   - 失败返回 `{ "error": "<CODE>", "message": "..." }`
+2. `Sources/AppleToolsKit/<App>/<App>Service.swift` —— 持有 `ScriptCaller`，把回复映射成 DTO。
+3. 若引入新的错误 token，在 `ScriptErrorMap.rules` 加一条；未知 token 会落到通用 `AUTOMATION_FAILED`，并保留 token 名便于排查。
+4. CLI 层加命令；如果该 App 的授权应归调用方宿主（Automation 类），确认 `Responsibility.needsDisclaim` 对该子命令返回 `false`。
+
+约定：
+
+- 用户数据只经 `argv` 传递，**绝不拼进脚本源码**。
+- 程序自包含（前置 + helpers + body），`--debug-script` 打印的就是实际执行的脚本。
+- 回复一律是单个 JSON 文档：列表用数组，详情用对象，错误用 `{error}`。

@@ -30,6 +30,20 @@ public final class EventKitAccess {
     private init() {}
 }
 
+public struct NotesAutomationStatus: Codable, Sendable {
+    public var state: PermissionState
+    public var app: String?
+    public var folderCount: Int?
+    public var message: String?
+
+    public init(state: PermissionState, app: String? = nil, folderCount: Int? = nil, message: String? = nil) {
+        self.state = state
+        self.app = app
+        self.folderCount = folderCount
+        self.message = message
+    }
+}
+
 public struct PermissionService {
     /// Must match `CFBundleIdentifier` in the embedded Info.plist; `tccutil`
     /// and TCC use it to address this binary's record.
@@ -37,10 +51,25 @@ public struct PermissionService {
         Bundle.main.bundleIdentifier ?? "com.hejin.apple-tools"
     }
 
+    private let debug: Bool
+
     public init(debug: Bool = false) {
-        // `debug` is retained so call sites do not change when diagnostic
-        // logging is added around EventKit calls.
-        _ = debug
+        self.debug = debug
+    }
+
+    // MARK: - Notes Automation
+
+    /// Automation state cannot be queried; sending one harmless Apple Event is
+    /// the only way to learn it. Runs in the caller's identity, which is why
+    /// `permissions`/`doctor` skip the disclaim when `--notes` is used.
+    public func notesAutomation() -> NotesAutomationStatus {
+        let result = AutomationProbe.probe(app: "Notes", collection: "folders", debug: debug)
+        return NotesAutomationStatus(
+            state: result.state,
+            app: result.app,
+            folderCount: result.itemCount,
+            message: result.message
+        )
     }
 
     // MARK: - EventKit

@@ -5,10 +5,11 @@ import Foundation
 struct PermissionsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "permissions",
-        abstract: "Inspect or request EventKit access to Calendar and Reminders.",
+        abstract: "Inspect or request access to Calendar, Reminders, and Notes.",
         discussion: """
-        Calendar and Reminders use EventKit. These commands run in a disclaimed child \
-        process so the grant belongs to this binary rather than to the calling host.
+        Calendar and Reminders use EventKit and are reported from a disclaimed child \
+        process, so the grant belongs to this binary. Notes uses Apple Events and is \
+        reported in the caller's identity; pass --notes for that.
         """,
         subcommands: [Status.self, Request.self, Reset.self]
     )
@@ -18,17 +19,28 @@ struct PermissionsCommand: AsyncParsableCommand {
     struct Status: ToolCommand {
         static let configuration = CommandConfiguration(
             commandName: "status",
-            abstract: "Show current EventKit permission state."
+            abstract: "Show current permission state."
         )
 
         var commandPath: String { "permissions.status" }
 
         @OptionGroup var options: GlobalOptions
 
+        @Flag(name: .customLong("notes"), help: "Report Notes Automation instead of EventKit.")
+        var notes = false
+
         var globals: GlobalOptions { options }
 
         func perform(_ context: OutputContext) async throws -> CommandOutput {
-            let report = PermissionReport(PermissionService(debug: context.debugScript).eventKitStatus)
+            let service = PermissionService(debug: context.debugScript)
+            let report: PermissionReport
+
+            if notes {
+                report = PermissionReport(service.notesAutomation())
+            } else {
+                report = PermissionReport(service.eventKitStatus)
+            }
+
             return CommandOutput(
                 data: AnyEncodable(report),
                 table: report.table,
@@ -42,7 +54,7 @@ struct PermissionsCommand: AsyncParsableCommand {
     struct Request: ToolCommand {
         static let configuration = CommandConfiguration(
             commandName: "request",
-            abstract: "Request EventKit access. With no flags, requests both services."
+            abstract: "Request access. Defaults to EventKit; pass --notes for Notes Automation."
         )
 
         var commandPath: String { "permissions.request" }
@@ -55,12 +67,39 @@ struct PermissionsCommand: AsyncParsableCommand {
         @Flag(name: .long, help: "Request Reminders access.")
         var reminders = false
 
+        @Flag(name: .customLong("notes"), help: "Request Notes Automation access.")
+        var notes = false
+
         var globals: GlobalOptions { options }
 
         func perform(_ context: OutputContext) async throws -> CommandOutput {
-            let wantsAll = !calendar && !reminders
             let service = PermissionService(debug: context.debugScript)
 
+            if notes {
+                if calendar || reminders {
+                    throw ToolError.invalidArgument(
+                        "--notes cannot be combined with --calendar or --reminders.",
+                        hint: "Notes Automation is granted to the calling host; EventKit is granted to this binary."
+                    )
+                }
+                let automation = service.notesAutomation()
+                guard automation.state == .fullAccess else {
+                    throw ToolError(
+                        .permissionDenied,
+                        message: "Automation access to Notes was not granted.",
+                        hint: """
+                        This grant belongs to the app that launched the command, not to apple-tools. \
+                        Open System Settings > Privacy & Security > Automation and enable the calling \
+                        app (your terminal or agent host) for Notes.
+                        """,
+                        details: ["notes": .string(automation.state.rawValue)]
+                    )
+                }
+                let report = PermissionReport(automation)
+                return CommandOutput(data: AnyEncodable(report), table: report.table, plain: report.plain)
+            }
+
+            let wantsAll = !calendar && !reminders
             var calendarState = PermissionService.state(for: .event)
             var remindersState = PermissionService.state(for: .reminder)
 
@@ -215,26 +254,57 @@ struct PermissionsCommand: AsyncParsableCommand {
     }
 }
 
+/// Uniform permission payload. Services that were not queried are reported as
+/// `unknown`, so the shape never changes.
 struct PermissionReport: Encodable {
     var calendar: PermissionState
     var reminders: PermissionState
+    var notes: PermissionState
+    var notesApp: String?
+    var notesFolders: Int?
 
-    init(_ status: EventKitStatus) {
-        calendar = status.calendar
-        reminders = status.reminders
+    init(
+        calendar: PermissionState = .unknown,
+        reminders: PermissionState = .unknown,
+        notes: PermissionState = .unknown,
+        notesApp: String? = nil,
+        notesFolders: Int? = nil
+    ) {
+        self.calendar = calendar
+        self.reminders = reminders
+        self.notes = notes
+        self.notesApp = notesApp
+        self.notesFolders = notesFolders
     }
 
-    var table: Table {
-        Table(
-            columns: ["SERVICE", "STATE"],
-            rows: [
-                ["calendar", calendar.rawValue],
-                ["reminders", reminders.rawValue],
-            ]
+    init(_ status: EventKitStatus) {
+        self.init(calendar: status.calendar, reminders: status.reminders)
+    }
+
+    init(_ automation: NotesAutomationStatus) {
+        self.init(
+            notes: automation.state,
+            notesApp: automation.app,
+            notesFolders: automation.folderCount
         )
     }
 
+    var table: Table {
+        var rows: [[String]] = [
+            ["calendar", calendar.rawValue],
+            ["reminders", reminders.rawValue],
+            ["notes", notes.rawValue],
+        ]
+        if let notesApp { rows.append(["notes app", notesApp]) }
+        if let notesFolders { rows.append(["notes folders", String(notesFolders)]) }
+        return Table(columns: ["SERVICE", "STATE"], rows: rows)
+    }
+
     var plain: String {
-        "calendar\t\(calendar.rawValue)\nreminders\t\(reminders.rawValue)"
+        [
+            "calendar\t\(calendar.rawValue)",
+            "reminders\t\(reminders.rawValue)",
+            "notes\t\(notes.rawValue)",
+        ].joined(separator: "\n")
     }
 }

@@ -51,6 +51,13 @@ struct SchemaCommand: ToolCommand {
         .init(path: "reminders update", summary: "Update a reminder.", arguments: ["<id>", "--title", "--due", "--clear-due", "--notes", "--url", "--priority", "--list"]),
         .init(path: "reminders complete", summary: "Complete or un-complete a reminder.", arguments: ["<id>", "--at", "--undo"]),
         .init(path: "reminders delete", summary: "Delete a reminder; requires --yes.", arguments: ["<id>", "--yes"]),
+        .init(path: "notes folders", summary: "List note folders.", arguments: []),
+        .init(path: "notes list", summary: "List notes.", arguments: ["--folder", "--limit", "--sort modified|created|title", "--include-deleted"]),
+        .init(path: "notes get", summary: "Read a note.", arguments: ["<id>", "--body-format plain|html", "--no-body", "--include-attachments"]),
+        .init(path: "notes create", summary: "Create a note.", arguments: ["--title", "--body", "--body-file", "--folder"]),
+        .init(path: "notes update", summary: "Update, replace, or append to a note.", arguments: ["<id>", "--title", "--body", "--body-file", "--append-body", "--append-body-file"]),
+        .init(path: "notes search", summary: "Search note titles and bodies.", arguments: ["<query>", "--folder", "--limit", "--include-deleted"]),
+        .init(path: "notes delete", summary: "Move a note to Recently Deleted; requires --yes.", arguments: ["<id>", "--yes"]),
     ]
 
     // MARK: - Document
@@ -110,11 +117,14 @@ struct SchemaCommand: ToolCommand {
                 "event": .string("EKEvent.eventIdentifier"),
                 "reminder": .string("EKReminder.calendarItemIdentifier"),
                 "calendar": .string("EKCalendar.calendarIdentifier"),
+                "note": .string("Notes note id (x-coredata://...); a deep link is returned as url"),
+                "folder": .string("Notes folder id (x-coredata://...)"),
             ]),
             "permissions": .object([
-                "model": .string("EventKit full access (Calendar and Reminders)."),
-                "request": .string("apple-tools permissions request"),
-                "note": .string("Calendar/Reminders commands re-exec themselves with responsibility_spawnattrs_setdisclaim so TCC attributes the grant to apple-tools rather than the agent host."),
+                "calendarReminders": .string("EventKit full access, granted to this binary through a disclaimed child process"),
+                "notes": .string("Apple Events Automation, granted to the calling host identity"),
+                "request": .string("apple-tools permissions request   |   apple-tools permissions request --notes"),
+                "note": .string("Calendar/Reminders commands re-exec themselves with responsibility_spawnattrs_setdisclaim so TCC attributes the grant to apple-tools rather than the agent host. Notes commands never do, because an Automation grant follows the client identity."),
             ]),
             "commands": .array(commandList.map { entry in
                 .object([
@@ -135,11 +145,16 @@ struct SchemaCommand: ToolCommand {
                     .string("completed, completionDate, due, dueAllDay, startDate, priority"),
                     .string("alarms[], created, modified"),
                 ]),
+                "note": .array([
+                    .string("id, title, folder{id,title}, created, modified, locked, shared, url"),
+                    .string("body, bodyFormat (notes get only), attachments[]"),
+                ]),
             ]),
             "limitations": .array([
                 .string("all-day end is the last included day, symmetric with --all-day --end"),
                 .string("recurring events default to this occurrence; use --span future for the series"),
                 .string("first EventKit call requires a one-time approval dialog"),
+                .string("notes delete moves the note to Recently Deleted; listings hide that folder unless --include-deleted"),
             ]),
         ]
     }

@@ -6,7 +6,7 @@ import Foundation
 struct AppleTools: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "apple-tools",
-        abstract: "Read and write Apple Calendar and Reminders.",
+        abstract: "Read and write Apple Calendar, Reminders, and Notes.",
         discussion: """
         Output is JSON whenever stdout is not a terminal, so agents get a stable \
         contract without extra flags. Errors are written to stderr as \
@@ -20,6 +20,7 @@ struct AppleTools: AsyncParsableCommand {
             CalendarsCommand.self,
             EventsCommand.self,
             RemindersCommand.self,
+            NotesCommand.self,
             SchemaCommand.self,
         ]
     )

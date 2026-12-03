@@ -53,6 +53,20 @@ final class ResponsibilityTests: XCTestCase {
         XCTAssertTrue(Responsibility.needsDisclaim(arguments: ["apple-tools", "doctor"]))
     }
 
+    func testNotesModeKeepsTheCallerIdentity() {
+        // An Automation grant follows the client, so probing Notes from a
+        // disclaimed child would report a different identity than `notes list`.
+        XCTAssertFalse(Responsibility.needsDisclaim(arguments: ["apple-tools", "permissions", "request", "--notes"]))
+        XCTAssertFalse(Responsibility.needsDisclaim(arguments: ["apple-tools", "permissions", "status", "--notes"]))
+        XCTAssertFalse(Responsibility.needsDisclaim(arguments: ["apple-tools", "doctor", "--notes"]))
+    }
+
+    func testNotesCommandsNeverDisclaim() {
+        XCTAssertFalse(Responsibility.needsDisclaim(arguments: ["apple-tools", "notes", "list"]))
+        XCTAssertFalse(Responsibility.needsDisclaim(arguments: ["apple-tools", "notes", "create", "--title", "x"]))
+        XCTAssertFalse(Responsibility.needsDisclaim(arguments: ["apple-tools", "notes", "search", "q"]))
+    }
+
     func testSchemaDoesNotDisclaim() {
         XCTAssertFalse(Responsibility.needsDisclaim(arguments: ["apple-tools", "schema"]))
     }
