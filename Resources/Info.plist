@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>apple-tools</string>
+	<key>CFBundleExecutable</key>
+	<string>apple-tools</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.hejin.apple-tools</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>apple-tools</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>apple-tools reads and modifies your calendars so agents can list, create, update, and delete events on your behalf.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>apple-tools reads and modifies your calendars on your behalf.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>apple-tools adds events to your calendar on your behalf.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026. All rights reserved.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>apple-tools reads and modifies your reminders so agents can list, create, complete, and delete them on your behalf.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>apple-tools reads and modifies your reminders on your behalf.</string>
+</dict>
+</plist>

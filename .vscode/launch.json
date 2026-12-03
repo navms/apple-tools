@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:apple-tools}",
+            "name": "Debug apple-tools",
+            "target": "apple-tools",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug apple-tools"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:apple-tools}",
+            "name": "Release apple-tools",
+            "target": "apple-tools",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release apple-tools"
+        }
+    ]
+}
